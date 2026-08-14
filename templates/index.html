@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AirlineDB — Transaction Manager</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+/* ═══════════════════════════════ RESET & BASE ══════════════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:      #0a0c10;
+  --surface: #11141c;
+  --card:    #161b26;
+  --border:  #1e2535;
+  --accent:  #3b82f6;
+  --accent2: #06b6d4;
+  --success: #22c55e;
+  --danger:  #ef4444;
+  --warn:    #f59e0b;
+  --text:    #e2e8f0;
+  --muted:   #64748b;
+  --mono:    'DM Mono', monospace;
+  --sans:    'Syne', sans-serif;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ═══════════════════════════════ GRID NOISE BG ═════════════════════ */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(59,130,246,.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(59,130,246,.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none; z-index: 0;
+}
+
+/* ═══════════════════════════════ SIDEBAR ═══════════════════════════ */
+.sidebar {
+  position: fixed; top: 0; left: 0;
+  width: 260px; height: 100vh;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  z-index: 100; overflow-y: auto;
+}
+
+.logo {
+  padding: 28px 24px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.logo-mark {
+  font-size: 22px; font-weight: 800; letter-spacing: -1px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.logo-sub {
+  font-size: 10px; letter-spacing: 3px; text-transform: uppercase;
+  color: var(--muted); margin-top: 2px; font-family: var(--mono);
+}
+
+.nav { padding: 16px 12px; flex: 1; }
+.nav-section {
+  font-size: 9px; letter-spacing: 3px; text-transform: uppercase;
+  color: var(--muted); padding: 8px 12px 6px; font-family: var(--mono);
+}
+
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 8px;
+  cursor: pointer; transition: all .15s;
+  font-size: 13px; font-weight: 600;
+  color: var(--muted); border: 1px solid transparent;
+  margin-bottom: 2px;
+}
+.nav-item:hover { background: var(--card); color: var(--text); }
+.nav-item.active {
+  background: rgba(59,130,246,.12);
+  color: var(--accent);
+  border-color: rgba(59,130,246,.25);
+}
+.nav-item .badge {
+  margin-left: auto;
+  font-size: 9px; font-family: var(--mono);
+  background: var(--border); color: var(--muted);
+  padding: 2px 6px; border-radius: 4px;
+}
+.nav-item.active .badge {
+  background: rgba(59,130,246,.2); color: var(--accent);
+}
+.nav-icon { font-size: 16px; width: 20px; text-align: center; }
+
+.sidebar-footer {
+  padding: 16px 24px;
+  border-top: 1px solid var(--border);
+  font-size: 11px; color: var(--muted); font-family: var(--mono);
+}
+.db-status {
+  display: flex; align-items: center; gap: 6px;
+}
+.db-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 6px var(--success);
+  animation: pulse 2s infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+/* ═══════════════════════════════ MAIN ══════════════════════════════ */
+.main {
+  margin-left: 260px;
+  min-height: 100vh;
+  position: relative; z-index: 1;
+}
+
+/* ═══════════════════════════════ TOPBAR ════════════════════════════ */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 20px 36px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(10,12,16,.8);
+  backdrop-filter: blur(10px);
+  position: sticky; top: 0; z-index: 50;
+}
+.page-title { font-size: 20px; font-weight: 800; letter-spacing: -0.5px; }
+.page-sub { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+.stats-row { display: flex; gap: 16px; }
+.stat-chip {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--card); border: 1px solid var(--border);
+  padding: 8px 14px; border-radius: 8px;
+  font-size: 12px; font-family: var(--mono);
+}
+.stat-chip .num { color: var(--accent); font-weight: 500; }
+
+/* ═══════════════════════════════ CONTENT ═══════════════════════════ */
+.content { padding: 32px 36px; }
+
+/* ═══════════════════════════════ PANEL ════════════════════════════ */
+.panel { display: none; }
+.panel.active { display: block; }
+
+/* ═══════════════════════════════ DASHBOARD ════════════════════════ */
+.dash-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;
+  margin-bottom: 28px;
+}
+.kpi-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 14px; padding: 22px;
+  position: relative; overflow: hidden;
+}
+.kpi-card::after {
+  content: ''; position: absolute;
+  top: 0; right: 0; width: 80px; height: 80px;
+  border-radius: 0 14px 0 80px;
+  opacity: .06;
+}
+.kpi-card.blue::after  { background: var(--accent); }
+.kpi-card.cyan::after  { background: var(--accent2); }
+.kpi-card.green::after { background: var(--success); }
+
+.kpi-label { font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); font-family: var(--mono); }
+.kpi-value { font-size: 36px; font-weight: 800; letter-spacing: -2px; margin: 6px 0 2px; }
+.kpi-value.blue  { color: var(--accent); }
+.kpi-value.cyan  { color: var(--accent2); }
+.kpi-value.green { color: var(--success); }
+.kpi-desc { font-size: 11px; color: var(--muted); }
+
+.recent-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.table-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 14px; overflow: hidden;
+}
+.table-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px; border-bottom: 1px solid var(--border);
+}
+.table-title { font-size: 13px; font-weight: 700; }
+.table-badge {
+  font-size: 10px; font-family: var(--mono);
+  background: rgba(59,130,246,.12); color: var(--accent);
+  padding: 3px 8px; border-radius: 4px;
+}
+
+table { width: 100%; border-collapse: collapse; }
+th {
+  font-size: 9px; letter-spacing: 2px; text-transform: uppercase;
+  color: var(--muted); font-family: var(--mono); font-weight: 400;
+  padding: 10px 16px; text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+td {
+  padding: 10px 16px; font-size: 12px;
+  border-bottom: 1px solid rgba(30,37,53,.5);
+  font-family: var(--mono);
+}
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: rgba(59,130,246,.03); }
+
+.status-pill {
+  display: inline-block; font-size: 10px; font-family: var(--mono);
+  padding: 2px 8px; border-radius: 4px; font-weight: 500;
+}
+.status-pill.scheduled { background: rgba(59,130,246,.15); color: var(--accent); }
+.status-pill.delayed   { background: rgba(245,158,11,.15); color: var(--warn); }
+.status-pill.paid      { background: rgba(34,197,94,.15);  color: var(--success); }
+.status-pill.cancelled { background: rgba(239,68,68,.15);  color: var(--danger); }
+
+/* ═══════════════════════════════ TRANSACTION CARDS ════════════════ */
+.txn-header {
+  display: flex; align-items: flex-start; gap: 16px;
+  margin-bottom: 28px;
+}
+.txn-number {
+  width: 48px; height: 48px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px; font-weight: 800; font-family: var(--mono);
+  flex-shrink: 0;
+}
+.txn-number.insert { background: rgba(34,197,94,.15);  color: var(--success); }
+.txn-number.update { background: rgba(245,158,11,.15); color: var(--warn); }
+.txn-number.delete { background: rgba(239,68,68,.15);  color: var(--danger); }
+
+.txn-title { font-size: 20px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 4px; }
+.txn-desc  { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.txn-tags  { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.tag {
+  font-size: 10px; font-family: var(--mono);
+  padding: 3px 8px; border-radius: 4px; border: 1px solid;
+}
+.tag.trigger { border-color: rgba(139,92,246,.4); color: #a78bfa; background: rgba(139,92,246,.08); }
+.tag.view    { border-color: rgba(6,182,212,.4);  color: var(--accent2); background: rgba(6,182,212,.08); }
+.tag.index   { border-color: rgba(245,158,11,.4); color: var(--warn); background: rgba(245,158,11,.08); }
+
+.form-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 16px; overflow: hidden;
+}
+.form-body { padding: 28px; }
+
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.form-grid.three { grid-template-columns: 1fr 1fr 1fr; }
+.form-grid.full  { grid-template-columns: 1fr; }
+
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label {
+  font-size: 10px; letter-spacing: 2px; text-transform: uppercase;
+  color: var(--muted); font-family: var(--mono);
+}
+.field input, .field select {
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); padding: 10px 14px; border-radius: 8px;
+  font-family: var(--mono); font-size: 13px;
+  transition: border-color .15s, box-shadow .15s;
+  outline: none;
+}
+.field input:focus, .field select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(59,130,246,.1);
+}
+.field select option { background: var(--surface); }
+
+.section-divider {
+  font-size: 10px; letter-spacing: 3px; text-transform: uppercase;
+  color: var(--accent); font-family: var(--mono);
+  padding: 20px 0 12px;
+  display: flex; align-items: center; gap: 10px;
+}
+.section-divider::after {
+  content: ''; flex: 1; height: 1px; background: var(--border);
+}
+
+.form-footer {
+  padding: 20px 28px;
+  border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.hint { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+/* ═══════════════════════════════ BUTTONS ═══════════════════════════ */
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 10px 22px; border-radius: 8px; border: none;
+  font-family: var(--sans); font-size: 13px; font-weight: 700;
+  cursor: pointer; transition: all .15s; letter-spacing: 0.2px;
+}
+.btn-primary {
+  background: var(--accent); color: #fff;
+}
+.btn-primary:hover { background: #2563eb; transform: translateY(-1px); box-shadow: 0 4px 16px rgba(59,130,246,.4); }
+.btn-danger  { background: var(--danger); color: #fff; }
+.btn-danger:hover  { background: #dc2626; transform: translateY(-1px); box-shadow: 0 4px 16px rgba(239,68,68,.4); }
+.btn-warn    { background: var(--warn); color: #000; }
+.btn-warn:hover    { background: #d97706; transform: translateY(-1px); }
+.btn-success { background: var(--success); color: #000; }
+.btn-success:hover { background: #16a34a; transform: translateY(-1px); }
+.btn:disabled { opacity: .5; cursor: not-allowed; transform: none !important; }
+.btn .spin { animation: spin .6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ═══════════════════════════════ RESULT BOX ════════════════════════ */
+.result-box {
+  margin-top: 20px; border-radius: 12px; overflow: hidden;
+  border: 1px solid var(--border); display: none;
+}
+.result-box.show { display: block; }
+
+.result-header {
+  display: flex; align-items: center; gap: 10px;
+  padding: 14px 20px; font-size: 13px; font-weight: 700;
+}
+.result-header.success { background: rgba(34,197,94,.1); border-bottom: 1px solid rgba(34,197,94,.2); color: var(--success); }
+.result-header.error   { background: rgba(239,68,68,.1);  border-bottom: 1px solid rgba(239,68,68,.2);  color: var(--danger); }
+
+.result-table-wrap { overflow-x: auto; }
+.result-msg { padding: 14px 20px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+/* ═══════════════════════════════ SCROLLBAR ═════════════════════════ */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+/* ═══════════════════════════════ RESPONSIVE ════════════════════════ */
+@media (max-width: 900px) {
+  .sidebar { width: 200px; }
+  .main { margin-left: 200px; }
+  .dash-grid { grid-template-columns: 1fr 1fr; }
+  .recent-grid { grid-template-columns: 1fr; }
+  .form-grid { grid-template-columns: 1fr; }
+  .topbar { padding: 16px 20px; }
+  .content { padding: 20px; }
+  .stats-row { display: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════════ SIDEBAR ═══════════════ -->
+<nav class="sidebar">
+  <div class="logo">
+    <div class="logo-mark">✈ AirlineDB</div>
+    <div class="logo-sub">Transaction Manager</div>
+  </div>
+
+  <div class="nav">
+    <div class="nav-section">Overview</div>
+    <div class="nav-item active" onclick="showPanel('dashboard',this)">
+      <span class="nav-icon">◈</span> Dashboard
+    </div>
+
+    <div class="nav-section" style="margin-top:12px">INSERT Transactions</div>
+    <div class="nav-item" onclick="showPanel('t1',this)">
+      <span class="nav-icon">＋</span> New Booking
+      <span class="badge">T1</span>
+    </div>
+    <div class="nav-item" onclick="showPanel('t2',this)">
+      <span class="nav-icon">✈</span> New Aircraft & Flight
+      <span class="badge">T2</span>
+    </div>
+    <div class="nav-item" onclick="showPanel('t3',this)">
+      <span class="nav-icon">👥</span> Group Booking
+      <span class="badge">T3</span>
+    </div>
+
+    <div class="nav-section" style="margin-top:12px">UPDATE Transactions</div>
+    <div class="nav-item" onclick="showPanel('t4',this)">
+      <span class="nav-icon">⬆</span> Seat Upgrade
+      <span class="badge">T4</span>
+    </div>
+    <div class="nav-item" onclick="showPanel('t5',this)">
+      <span class="nav-icon">⏱</span> Flight Delay
+      <span class="badge">T5</span>
+    </div>
+    <div class="nav-item" onclick="showPanel('t6',this)">
+      <span class="nav-icon">🔧</span> Maintenance Log
+      <span class="badge">T6</span>
+    </div>
+
+    <div class="nav-section" style="margin-top:12px">DELETE Transactions</div>
+    <div class="nav-item" onclick="showPanel('t7',this)">
+      <span class="nav-icon">✗</span> Cancel Booking
+      <span class="badge">T7</span>
+    </div>
+    <div class="nav-item" onclick="showPanel('t8',this)">
+      <span class="nav-icon">⊘</span> Retire Aircraft
+      <span class="badge">T8</span>
+    </div>
+  </div>
+
+  <div class="sidebar-footer">
+    <div class="db-status">
+      <div class="db-dot"></div>
+      MySQL · Airline DB
+    </div>
+  </div>
+</nav>
+
+<!-- ═══════════════ MAIN ═══════════════ -->
+<div class="main">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div>
+      <div class="page-title" id="pageTitle">Dashboard</div>
+      <div class="page-sub" id="pageSub">Overview of airline database activity</div>
+    </div>
+    <div class="stats-row">
+      <div class="stat-chip">Transactions <span class="num" id="txnCount">8</span></div>
+      <div class="stat-chip">DB <span class="num">MySQL</span></div>
+      <div class="stat-chip">Flask <span class="num">v3</span></div>
+    </div>
+  </div>
+
+  <div class="content">
+
+    <!-- ═══ DASHBOARD PANEL ═══ -->
+    <div class="panel active" id="panel-dashboard">
+      <div class="dash-grid">
+        <div class="kpi-card blue">
+          <div class="kpi-label">Total Flights</div>
+          <div class="kpi-value blue" id="kpi-flights">—</div>
+          <div class="kpi-desc">Active in database</div>
+        </div>
+        <div class="kpi-card cyan">
+          <div class="kpi-label">Total Bookings</div>
+          <div class="kpi-value cyan" id="kpi-bookings">—</div>
+          <div class="kpi-desc">Confirmed bookings</div>
+        </div>
+        <div class="kpi-card green">
+          <div class="kpi-label">Transactions</div>
+          <div class="kpi-value green">8</div>
+          <div class="kpi-desc">Available to run</div>
+        </div>
+      </div>
+
+      <div class="recent-grid">
+        <div class="table-card">
+          <div class="table-header">
+            <div class="table-title">Recent Flights</div>
+            <div class="table-badge">LIVE</div>
+          </div>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th>ID</th><th>Destination</th><th>Departure</th><th>Status</th></tr></thead>
+              <tbody id="flights-table"><tr><td colspan="4" style="text-align:center;color:var(--muted)">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="table-card">
+          <div class="table-header">
+            <div class="table-title">Recent Bookings</div>
+            <div class="table-badge">LIVE</div>
+          </div>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th>Booking</th><th>Passenger</th><th>Flight</th><th>Seat</th></tr></thead>
+              <tbody id="bookings-table"><tr><td colspan="4" style="text-align:center;color:var(--muted)">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ T1: NEW BOOKING ═══ -->
+    <div class="panel" id="panel-t1">
+      <div class="txn-header">
+        <div class="txn-number insert">T1</div>
+        <div>
+          <div class="txn-title">New Booking & Payment</div>
+          <div class="txn-desc">Register a new passenger, create a booking on a flight, and record payment in one atomic transaction.</div>
+          <div class="txn-tags">
+            <span class="tag trigger">trg_booking_seat_must_exist</span>
+            <span class="tag trigger">trg_prevent_duplicate_seat_booking</span>
+            <span class="tag trigger">trg_validate_payment_amount</span>
+            <span class="tag view">vw_passenger_booking_summary</span>
+            <span class="tag index">idx_booking_passenger</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-card">
+        <div class="form-body">
+          <div class="section-divider">Passenger Details</div>
+          <div class="form-grid three">
+            <div class="field"><label>Passenger ID</label><input id="t1_pid" type="number" placeholder="e.g. 101"/></div>
+            <div class="field"><label>First Name</label><input id="t1_fname" placeholder="Sarah"/></div>
+            <div class="field"><label>Last Name</label><input id="t1_lname" placeholder="Connor"/></div>
+            <div class="field"><label>Passport No</label><input id="t1_passport" placeholder="A12345678"/></div>
+            <div class="field"><label>Email</label><input id="t1_email" type="email" placeholder="sarah@email.com"/></div>
+            <div class="field"><label>Contact No</label><input id="t1_contact" placeholder="+60123456789"/></div>
+            <div class="field"><label>Date of Birth</label><input id="t1_dob" type="date"/></div>
+          </div>
+          <div class="section-divider">Booking Details</div>
+          <div class="form-grid">
+            <div class="field"><label>Booking ID</label><input id="t1_bid" type="number" placeholder="e.g. 501"/></div>
+            <div class="field"><label>Flight ID</label><input id="t1_fid" type="number" placeholder="e.g. 1"/></div>
+            <div class="field"><label>Seat No</label><input id="t1_seat" placeholder="e.g. 12A"/></div>
+            <div class="field"><label>Payment ID</label><input id="t1_payid" type="number" placeholder="e.g. 601"/></div>
+            <div class="field"><label>Amount (MYR)</label><input id="t1_amount" type="number" step="0.01" placeholder="450.00"/></div>
+          </div>
+        </div>
+        <div class="form-footer">
+          <div class="hint">⚡ Triggers fire automatically on INSERT</div>
+          <button class="btn btn-success" onclick="runT1()">▶ Run Transaction T1</button>
+        </div>
+      </div>
+      <div class="result-box" id="res-t1"></div>
+    </div>
+
+    <!-- ═══ T2: NEW AIRCRAFT & FLIGHT ═══ -->
+    <div class="panel" id="panel-t2">
+      <div class="txn-header">
+        <div class="txn-number insert">T2</div>
+        <div>
+          <div class="txn-title">Register Aircraft & Assign Flight</div>
+          <div class="txn-desc">Add a new aircraft to the fleet and immediately assign it to a new scheduled flight.</div>
+          <div class="txn-tags">
+            <span class="tag trigger">trg_validate_flight_times</span>
+            <span class="tag view">vw_flight_details</span>
+            <span class="tag index">idx_flight_departure</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-card">
+        <div class="form-body">
+          <div class="section-divider">Aircraft Details</div>
+          <div class="form-grid three">
+            <div class="field"><label>Tail No</label><input id="t2_tail" placeholder="MY-A380-01"/></div>
+            <div class="field"><label>Model</label><input id="t2_model" placeholder="A380"/></div>
+            <div class="field"><label>Manufacturer</label><input id="t2_mfr" placeholder="Airbus"/></div>
+            <div class="field"><label>Max Range (km)</label><input id="t2_range" type="number" placeholder="15200"/></div>
+            <div class="field"><label>Fuel Capacity (L)</label><input id="t2_fuel" type="number" placeholder="320000"/></div>
+            <div class="field"><label>Total Seats</label><input id="t2_seats" type="number" placeholder="555"/></div>
+            <div class="field"><label>Airline ID</label><input id="t2_airline" type="number" placeholder="1"/></div>
+          </div>
+          <div class="section-divider">Flight Details</div>
+          <div class="form-grid">
+            <div class="field"><label>Flight ID</label><input id="t2_fid" type="number" placeholder="201"/></div>
+            <div class="field"><label>Destination</label><input id="t2_dest" placeholder="Tokyo"/></div>
+            <div class="field"><label>Departure Airport</label><input id="t2_dep" placeholder="KUL"/></div>
+            <div class="field"><label>Arrival Airport</label><input id="t2_arr" placeholder="NRT"/></div>
+            <div class="field"><label>Departure Time</label><input id="t2_deptime" type="datetime-local"/></div>
+            <div class="field"><label>Arrival Time</label><input id="t2_arrtime" type="datetime-local"/></div>
+          </div>
+        </div>
+        <div class="form-footer">
+          <div class="hint">⚡ trg_validate_flight_times fires on FLIGHT INSERT</div>
+          <button class="btn btn-success" onclick="runT2()">▶ Run Transaction T2</button>
+        </div>
+      </div>
+      <div class="result-box" id="res-t2"></div>
+    </div>
+
+    <!-- ═══ T3: GROUP BOOKING ═══ -->
+    <div class="panel" id="panel-t3">
+      <div class="txn-header">
+        <div class="txn-number insert">T3</div>
+        <div>
+          <div class="txn-title">Group Booking (2 Passengers)</div>
+          <div class="txn-desc">Register two passengers and book them on the same flight with different seats in one transaction.</div>
+          <div class="txn-tags">
+            <span class="tag trigger">trg_booking_seat_must_exist ×2</span>
+            <span class="tag trigger">trg_prevent_duplicate_seat_booking ×2</span>
+            <span class="tag trigger">trg_validate_payment_amount ×2</span>
+            <span class="tag view">vw_passenger_booking_summary</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-card">
+        <div class="form-body">
+          <div class="section-divider">Passenger 1</div>
+          <div class="form-grid three">
+            <div class="field"><label>Passenger 1 ID</label><input id="t3_p1id" type="number" placeholder="102"/></div>
+            <div class="field"><label>First Name</label><input id="t3_p1first" placeholder="John"/></div>
+            <div class="field"><label>Last Name</label><input id="t3_p1last" placeholder="Smith"/></div>
+            <div class="field"><label>Passport</label><input id="t3_p1passport" placeholder="B98765432"/></div>
+            <div class="field"><label>Email</label><input id="t3_p1email" type="email" placeholder="john@email.com"/></div>
+            <div class="field"><label>DOB</label><input id="t3_p1dob" type="date"/></div>
+          </div>
+          <div class="section-divider">Passenger 2</div>
+          <div class="form-grid three">
+            <div class="field"><label>Passenger 2 ID</label><input id="t3_p2id" type="number" placeholder="103"/></div>
+            <div class="field"><label>First Name</label><input id="t3_p2first" placeholder="Emily"/></div>
+            <div class="field"><label>Last Name</label><input id="t3_p2last" placeholder="Clarke"/></div>
+            <div class="field"><label>Passport</label><input id="t3_p2passport" placeholder="C11223344"/></div>
+            <div class="field"><label>Email</label><input id="t3_p2email" type="email" placeholder="emily@email.com"/></div>
+            <div class="field"><label>DOB</label><input id="t3_p2dob" type="date"/></div>
+          </div>
+          <div class="section-divider">Booking & Payment</div>
+          <div class="form-grid three">
+            <div class="field"><label>Flight ID</label><input id="t3_fid" type="number" placeholder="201"/></div>
+            <div class="field"><label>Booking 1 ID</label><input id="t3_b1id" type="number" placeholder="502"/></div>
+            <div class="field"><label>Seat 1</label><input id="t3_seat1" placeholder="20A"/></div>
+            <div class="field"><label>Payment 1 ID</label><input id="t3_pay1id" type="number" placeholder="602"/></div>
+            <div class="field"><label>Amount 1 (MYR)</label><input id="t3_amt1" type="number" step="0.01" placeholder="380.00"/></div>
+            <div class="field"><label>Booking 2 ID</label><input id="t3_b2id" type="number" placeholder="503"/></div>
+            <div class="field"><label>Seat 2</label><input id="t3_seat2" placeholder="1A"/></div>
+            <div class="field"><label>Payment 2 ID</label><input id="t3_pay2id" type="number" placeholder="603"/></div>
+            <div class="field"><label>Amount 2 (MYR)</label><input id="t3_amt2" type="number" step="0.01" placeholder="1200.00"/></div>
+          </div>
+        </div>
+        <div class="form-footer">
+          <div class="hint">⚡ 6 triggers fire across 2 bookings + 2 payments</div>
+          <button class="btn btn-success" onclick="runT3()">▶ Run Transaction T3</button>
+        </div>
+      </div>
+      <div class="result-box" id="res-t3"></div>
+    </div>
+
+    <!-- ═══ T4: SEAT UPGRADE ═══ -->
+    <div class="panel" id="panel-t4">
+      <div class="txn-header">
+        <div class="txn-number update">T4</div>
+        <div>
+          <div class="txn-title">Seat Class Upgrade</div>
+          <div class="txn-desc">Upgrade a passenger's seat to a higher class and adjust the payment amount accordingly.</div>
+          <div class="txn-tags">
+            <span class="tag trigger">trg_validate_payment_amount_update</span>
+            <span class="tag view">vw_passenger_booking_summary</span>
+            <span class="tag index">idx_booking_passenger</span>
+            <span class="tag index">idx_payment_booking_status</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-card">
+        <div class="form-body">
+          <div class="form-grid">
+            <div class="field"><label>Booking ID</label><input id="t4_bid" type="number" placeholder="502"/></div>
+            <div class="field"><label>Passenger ID</label><input id="t4_pid" type="number" placeholder="102"/></div>
+            <div class="field"><label>New Seat No</label><input id="t4_seat" placeholder="e.g. 10A (Business)"/></div>
+            <div class="field"><label>New Amount (MYR)</label><input id="t4_amount" type="number" step="0.01" placeholder="850.00"/></div>
+          </div>
+        </div>
+        <div class="form-footer">
+          <div class="hint">⚡ trg_validate_payment_amount_update fires on PAYMENT UPDATE</div>
+          <button class="btn btn-warn" onclick="runT4()">▶ Run Transaction T4</button>
+        </div>
+      </div>
+      <div class="result-box" id="res-t4"></div>
+    </div>
+
+    <!-- ═══ T5: FLIGHT DELAY ═══ -->
+    <div class="panel" id="panel-t5">
+      <div class="txn-header">
+        <div class="txn-number update">T5</div>
+        <div>
+          <div class="txn-title">Flight Delay — Reschedule</div>
+          <div class="txn-desc">Update departure and arrival times for a delayed flight and change its status to DELAYED.</div>
+          <div class="txn-tags">
+            <span class="tag trigger">trg_validate_flight_times_update</span>
+            <span class="tag view">vw_flight_details</span>
+            <span class="tag index">idx_flight_departure</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-card">
+        <div class="form-body">
+          <div class="form-grid">
+            <div class="field"><label>Flight ID</label><input id="t5_fid" type="number" placeholder="201"/></div>
+            <div class="field"><label>New Departure Time</label><input id="t5_dep" type="datetime-local"/></div>
+            <div class="field"><label>New Arrival Time</label><input id="t5_arr" type="datetime-local"/></div>
+          </div>
+        </div>
+        <div class="form-footer">
+          <div class="hint">⚡ trg_validate_flight_times_update fires — arrival must be after departure</div>
+          <button class="btn btn-warn" onclick="runT5()">▶ Run Transaction T5</button>
+        </div>
+      </div>
+      <div class="result-box" id="res-t5"></div>
+    </div>
+
+    <!-- ═══ T6: MAINTENANCE ═══ -->
+    <div class="panel" id="panel-t6">
+      <div class="txn-header">
+        <div class="txn-number update">T6</div>
+        <div>
+          <div class="txn-title">Aircraft Maintenance Log</div>
+          <div class="txn-desc">Record a maintenance inspection and update the aircraft status to ACTIVE after a successful check.</div>
+          <div class="txn-tags">
+            <span class="tag view">vw_aircraft_maintenance</span>
+            <span class="tag index">idx_maintenance_aircraft_date</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-card">
+        <div class="form-body">
+          <div class="form-grid">
+            <div class="field"><label>Log ID</label><input id="t6_lid" type="number" placeholder="801"/></div>
+            <div class="field"><label>Aircraft Tail No</label><input id="t6_tail" placeholder="MY-A380-01"/></div>
+            <div class="field"><label>Health Status</label>
+              <select id="t6_health">
+                <option value="GOOD">GOOD</option>
+                <option value="FAIR">FAIR</option>
+                <option value="NEEDS REPAIR">NEEDS REPAIR</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="form-footer">
+          <div class="hint">⚡ Aircraft status set to ACTIVE after successful inspection</div>
+          <button class="btn btn-warn" onclick="runT6()">▶ Run Transaction T6</button>
+        </div>
+      </div>
+      <div class="result-box" id="res-t6"></div>
+    </div>
+
+    <!-- ═══ T7: CANCEL BOOKING ═══ -->
+    <div class="panel" id="panel-t7">
+      <div class="txn-header">
+        <div class="txn-number delete">T7</div>
+        <div>
+          <div class="txn-title">Cancel Booking & Process Refund</div>
+          <div class="txn-desc">Cancel an existing booking, create a cancellation record with refund, update payment status, and delete the booking.</div>
+          <div class="txn-tags">
+            <span class="tag trigger">trg_validate_refund_amount</span>
+            <span class="tag view">vw_passenger_booking_summary</span>
+            <span class="tag view">vw_cancellation_report</span>
+            <span class="tag index">idx_booking_passenger</span>
+            <span class="tag index">idx_payment_booking_status</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-card">
+        <div class="form-body">
+          <div class="form-grid">
+            <div class="field"><label>Cancellation ID</label><input id="t7_cid" type="number" placeholder="901"/></div>
+            <div class="field"><label>Booking ID</label><input id="t7_bid" type="number" placeholder="501"/></div>
+            <div class="field"><label>Payment ID</label><input id="t7_payid" type="number" placeholder="601"/></div>
+            <div class="field"><label>Refund Amount (MYR)</label><input id="t7_refund" type="number" step="0.01" placeholder="450.00"/></div>
+            <div class="field"><label>Passenger ID</label><input id="t7_pid" type="number" placeholder="101"/></div>
+          </div>
+        </div>
+        <div class="form-footer">
+          <div class="hint">⚡ trg_validate_refund_amount fires — refund cannot exceed original payment</div>
+          <button class="btn btn-danger" onclick="runT7()">▶ Run Transaction T7</button>
+        </div>
+      </div>
+      <div class="result-box" id="res-t7"></div>
+    </div>
+
+    <!-- ═══ T8: RETIRE AIRCRAFT ═══ -->
+    <div class="panel" id="panel-t8">
+      <div class="txn-header">
+        <div class="txn-number delete">T8</div>
+        <div>
+          <div class="txn-title">Retire Aircraft (Full Cleanup)</div>
+          <div class="txn-desc">Retire an aircraft by deleting all associated maintenance logs, seats, flights, and finally the aircraft record itself.</div>
+          <div class="txn-tags">
+            <span class="tag view">vw_aircraft_maintenance</span>
+            <span class="tag view">vw_flight_details</span>
+            <span class="tag index">idx_flight_departure</span>
+            <span class="tag index">idx_maintenance_aircraft_date</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-card">
+        <div class="form-body">
+          <div class="form-grid full">
+            <div class="field">
+              <label>Aircraft Tail No to Retire</label>
+              <input id="t8_tail" placeholder="e.g. MY-A380-01"/>
+            </div>
+          </div>
+          <div style="margin-top:16px; padding:14px 16px; background:rgba(239,68,68,.08); border:1px solid rgba(239,68,68,.2); border-radius:8px; font-size:12px; color:#fca5a5; font-family:var(--mono);">
+            ⚠ WARNING: This permanently deletes the aircraft and ALL associated records (maintenance logs, flights, seats). This cannot be undone.
+          </div>
+        </div>
+        <div class="form-footer">
+          <div class="hint">Deletes: MAINTENANCE_LOG → SEAT → FLIGHT → AIRCRAFT</div>
+          <button class="btn btn-danger" onclick="runT8()">▶ Run Transaction T8</button>
+        </div>
+      </div>
+      <div class="result-box" id="res-t8"></div>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /main -->
+
+<script>
+// ══════════════ NAVIGATION ══════════════
+const titles = {
+  dashboard: ['Dashboard', 'Overview of airline database activity'],
+  t1: ['T1 — New Booking & Payment', 'INSERT transaction · 3 triggers fired'],
+  t2: ['T2 — New Aircraft & Flight', 'INSERT transaction · 1 trigger fired'],
+  t3: ['T3 — Group Booking', 'INSERT transaction · 6 triggers fired'],
+  t4: ['T4 — Seat Upgrade', 'UPDATE transaction · 1 trigger fired'],
+  t5: ['T5 — Flight Delay', 'UPDATE transaction · 1 trigger fired'],
+  t6: ['T6 — Maintenance Log', 'UPDATE transaction · view used'],
+  t7: ['T7 — Cancel Booking', 'DELETE transaction · 1 trigger fired'],
+  t8: ['T8 — Retire Aircraft', 'DELETE transaction · full cascade'],
+};
+
+function showPanel(id, el) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('panel-' + id).classList.add('active');
+  el.classList.add('active');
+  const [title, sub] = titles[id] || [id, ''];
+  document.getElementById('pageTitle').textContent = title;
+  document.getElementById('pageSub').textContent = sub;
+  if (id === 'dashboard') loadDashboard();
+}
+
+// ══════════════ RESULT RENDERER ══════════════
+function showResult(boxId, result) {
+  const box = document.getElementById(boxId);
+  box.classList.add('show');
+  const success = result.success;
+  const rows = result.data || [];
+
+  let html = `<div class="result-header ${success ? 'success' : 'error'}">
+    ${success ? '✓' : '✗'} ${result.message}
+  </div>`;
+
+  if (rows.length > 0) {
+    const keys = Object.keys(rows[0]);
+    html += `<div class="result-table-wrap"><table>
+      <thead><tr>${keys.map(k => `<th>${k}</th>`).join('')}</tr></thead>
+      <tbody>`;
+    rows.forEach(row => {
+      html += `<tr>${keys.map(k => {
+        let v = row[k] ?? '—';
+        if (String(k).includes('status')) {
+          const cls = String(v).toLowerCase().replace(/\s/g,'_');
+          v = `<span class="status-pill ${cls}">${v}</span>`;
+        }
+        return `<td>${v}</td>`;
+      }).join('')}</tr>`;
+    });
+    html += `</tbody></table></div>`;
+  } else if (success) {
+    html += `<div class="result-msg">✓ Operation completed. No rows to display.</div>`;
+  }
+
+  box.innerHTML = html;
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+async function post(url, data) {
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(data)
+  });
+  return r.json();
+}
+
+function v(id) { return document.getElementById(id).value; }
+
+function setBtnLoading(btn, loading) {
+  btn.disabled = loading;
+  btn.innerHTML = loading
+    ? '<span class="spin">⟳</span> Running…'
+    : btn.dataset.original;
+}
+
+document.querySelectorAll('.btn').forEach(b => {
+  b.dataset.original = b.innerHTML;
+});
+
+// ══════════════ DASHBOARD ══════════════
+async function loadDashboard() {
+  try {
+    const [flights, bookings] = await Promise.all([
+      fetch('/api/flights').then(r=>r.json()),
+      fetch('/api/bookings').then(r=>r.json())
+    ]);
+
+    document.getElementById('kpi-flights').textContent = flights.length;
+    document.getElementById('kpi-bookings').textContent = bookings.length;
+
+    const ft = document.getElementById('flights-table');
+    ft.innerHTML = flights.length === 0
+      ? '<tr><td colspan="4" style="text-align:center;color:var(--muted)">No flights found</td></tr>'
+      : flights.map(f => {
+          const sc = (f.flight_status||'').toLowerCase();
+          return `<tr>
+            <td>${f.flight_id}</td>
+            <td>${f.destination}</td>
+            <td>${f.departure_time ? String(f.departure_time).slice(0,16) : '—'}</td>
+            <td><span class="status-pill ${sc}">${f.flight_status}</span></td>
+          </tr>`;
+        }).join('');
+
+    const bt = document.getElementById('bookings-table');
+    bt.innerHTML = bookings.length === 0
+      ? '<tr><td colspan="4" style="text-align:center;color:var(--muted)">No bookings found</td></tr>'
+      : bookings.map(b => `<tr>
+          <td>${b.booking_id}</td>
+          <td>${b.passenger_id}</td>
+          <td>${b.flight_id}</td>
+          <td>${b.seat_no}</td>
+        </tr>`).join('');
+  } catch(e) {
+    document.getElementById('flights-table').innerHTML =
+      '<tr><td colspan="4" style="color:var(--danger)">DB connection error</td></tr>';
+    document.getElementById('bookings-table').innerHTML =
+      '<tr><td colspan="4" style="color:var(--danger)">DB connection error</td></tr>';
+  }
+}
+
+// ══════════════ TRANSACTIONS ══════════════
+async function runT1() {
+  const btn = event.target; setBtnLoading(btn, true);
+  const res = await post('/api/t1', {
+    passenger_id: +v('t1_pid'), passport_no: v('t1_passport'),
+    first_name: v('t1_fname'), last_name: v('t1_lname'),
+    contact_no: v('t1_contact'), email: v('t1_email'), dob: v('t1_dob'),
+    booking_id: +v('t1_bid'), seat_no: v('t1_seat'), flight_id: +v('t1_fid'),
+    payment_id: +v('t1_payid'), amount: +v('t1_amount')
+  });
+  setBtnLoading(btn, false); btn.innerHTML = btn.dataset.original;
+  showResult('res-t1', res);
+}
+
+async function runT2() {
+  const btn = event.target; setBtnLoading(btn, true);
+  const res = await post('/api/t2', {
+    tail_no: v('t2_tail'), model: v('t2_model'), manufacturer: v('t2_mfr'),
+    max_range: +v('t2_range'), fuel_capacity: +v('t2_fuel'), total_seats: +v('t2_seats'),
+    airline_id: +v('t2_airline'), flight_id: +v('t2_fid'), destination: v('t2_dest'),
+    departure_time: v('t2_deptime').replace('T',' '), arrival_time: v('t2_arrtime').replace('T',' '),
+    dep_airport: v('t2_dep'), arr_airport: v('t2_arr')
+  });
+  setBtnLoading(btn, false); btn.innerHTML = btn.dataset.original;
+  showResult('res-t2', res);
+}
+
+async function runT3() {
+  const btn = event.target; setBtnLoading(btn, true);
+  const res = await post('/api/t3', {
+    p1_id: +v('t3_p1id'), p1_passport: v('t3_p1passport'),
+    p1_first: v('t3_p1first'), p1_last: v('t3_p1last'),
+    p1_email: v('t3_p1email'), p1_dob: v('t3_p1dob'),
+    p2_id: +v('t3_p2id'), p2_passport: v('t3_p2passport'),
+    p2_first: v('t3_p2first'), p2_last: v('t3_p2last'),
+    p2_email: v('t3_p2email'), p2_dob: v('t3_p2dob'),
+    flight_id: +v('t3_fid'),
+    b1_id: +v('t3_b1id'), seat1: v('t3_seat1'), pay1_id: +v('t3_pay1id'), amount1: +v('t3_amt1'),
+    b2_id: +v('t3_b2id'), seat2: v('t3_seat2'), pay2_id: +v('t3_pay2id'), amount2: +v('t3_amt2')
+  });
+  setBtnLoading(btn, false); btn.innerHTML = btn.dataset.original;
+  showResult('res-t3', res);
+}
+
+async function runT4() {
+  const btn = event.target; setBtnLoading(btn, true);
+  const res = await post('/api/t4', {
+    booking_id: +v('t4_bid'), passenger_id: +v('t4_pid'),
+    new_seat: v('t4_seat'), new_amount: +v('t4_amount')
+  });
+  setBtnLoading(btn, false); btn.innerHTML = btn.dataset.original;
+  showResult('res-t4', res);
+}
+
+async function runT5() {
+  const btn = event.target; setBtnLoading(btn, true);
+  const res = await post('/api/t5', {
+    flight_id: +v('t5_fid'),
+    new_departure: v('t5_dep').replace('T',' '),
+    new_arrival: v('t5_arr').replace('T',' ')
+  });
+  setBtnLoading(btn, false); btn.innerHTML = btn.dataset.original;
+  showResult('res-t5', res);
+}
+
+async function runT6() {
+  const btn = event.target; setBtnLoading(btn, true);
+  const res = await post('/api/t6', {
+    log_id: +v('t6_lid'), tail_no: v('t6_tail'), health_status: v('t6_health')
+  });
+  setBtnLoading(btn, false); btn.innerHTML = btn.dataset.original;
+  showResult('res-t6', res);
+}
+
+async function runT7() {
+  const btn = event.target; setBtnLoading(btn, true);
+  const res = await post('/api/t7', {
+    cancellation_id: +v('t7_cid'), booking_id: +v('t7_bid'),
+    payment_id: +v('t7_payid'), refund_amount: +v('t7_refund'),
+    passenger_id: +v('t7_pid')
+  });
+  setBtnLoading(btn, false); btn.innerHTML = btn.dataset.original;
+  showResult('res-t7', res);
+}
+
+async function runT8() {
+  const btn = event.target; setBtnLoading(btn, true);
+  const res = await post('/api/t8', { tail_no: v('t8_tail') });
+  setBtnLoading(btn, false); btn.innerHTML = btn.dataset.original;
+  showResult('res-t8', res);
+}
+
+// ══════════════ INIT ══════════════
+loadDashboard();
+</script>
+</body>
+</html>
